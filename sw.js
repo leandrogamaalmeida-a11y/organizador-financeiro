@@ -1,10 +1,10 @@
-const CACHE_NAME = 'financaspro-v2';
+const CACHE_NAME = 'financaspro-v3';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './watermarked_img_13753465109113267068.png',
-  './watermarked_img_10927919845227977217.png'
+  './icon-192.png',
+  './icon-512.png'
 ];
 
 self.addEventListener('install', (e) => {
