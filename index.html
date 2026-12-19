@@ -25,7 +25,8 @@
         </div>
         <div>
           <h1 class="text-lg font-bold tracking-tight text-white">FinançasPro</h1>
-          <p class="text-xs text-slate-400">Histórico salvo automaticamente no navegador</p>
+          <p class="text-xs text-slate-300 font-medium">Bem vindo, Leandro.</p>
+          <p id="syncStatusText" class="text-[11px] text-slate-400">Sincronização na nuvem ativa</p>
         </div>
       </div>
 
@@ -159,20 +160,20 @@
       <div id="categoriesContainer" class="space-y-4"></div>
     </section>
 
-    <!-- Divisão da Sobra: Economia vs Emergências -->
+    <!-- Divisão da Sobra: Economia × Emergências × Gastos Adicionais -->
     <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-5">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 class="text-base font-bold text-white flex items-center gap-2">
             <span class="w-2 h-2 rounded-full bg-sky-400"></span>
-            Divisão da Sobra (Economia × Emergências)
+            Divisão da Sobra (Economia × Emergências × Gastos Adicionais)
           </h2>
           <p class="text-xs text-slate-400 mt-0.5">Ajuste a porcentagem desejada para dividir o valor que sobrou no mês.</p>
         </div>
-        <div class="flex items-center gap-1.5">
-          <button data-split="50" class="split-preset bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium px-2.5 py-1.5 rounded-lg cursor-pointer">50/50</button>
-          <button data-split="40" class="split-preset bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium px-2.5 py-1.5 rounded-lg cursor-pointer">40/60</button>
-          <button data-split="70" class="split-preset bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium px-2.5 py-1.5 rounded-lg cursor-pointer">70/30</button>
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <button data-savings="40" data-emergency="40" data-extra="20" class="split-preset bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium px-2.5 py-1.5 rounded-lg cursor-pointer">40/40/20</button>
+          <button data-savings="50" data-emergency="30" data-extra="20" class="split-preset bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium px-2.5 py-1.5 rounded-lg cursor-pointer">50/30/20</button>
+          <button data-savings="34" data-emergency="33" data-extra="33" class="split-preset bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium px-2.5 py-1.5 rounded-lg cursor-pointer">34/33/33</button>
         </div>
       </div>
 
@@ -180,29 +181,65 @@
         Atenção: seus gastos estão maiores que a renda total deste mês. Não há sobra disponível para dividir.
       </div>
 
-      <div class="space-y-2">
-        <div class="flex justify-between text-xs font-semibold">
-          <span class="text-sky-400">Economia: <span id="savingsPctLabel">40%</span></span>
-          <span class="text-amber-400">Emergências: <span id="emergencyPctLabel">60%</span></span>
+      <div class="space-y-3">
+        <div class="space-y-1">
+          <div class="flex justify-between text-xs font-semibold">
+            <span class="text-sky-400">Economia: <span id="savingsPctLabel">40%</span></span>
+            <span id="savingsShareLabel" class="text-slate-400">R$ 0,00</span>
+          </div>
+          <input
+            type="range"
+            id="savingsRange"
+            min="0"
+            max="100"
+            value="40"
+            class="w-full accent-sky-500 cursor-pointer"
+          />
         </div>
-        <input
-          type="range"
-          id="splitRange"
-          min="0"
-          max="100"
-          value="40"
-          class="w-full accent-sky-500 cursor-pointer"
-        />
+
+        <div class="space-y-1">
+          <div class="flex justify-between text-xs font-semibold">
+            <span class="text-amber-400">Emergências: <span id="emergencyPctLabel">40%</span></span>
+            <span id="emergencyShareLabel" class="text-slate-400">R$ 0,00</span>
+          </div>
+          <input
+            type="range"
+            id="emergencyRange"
+            min="0"
+            max="100"
+            value="40"
+            class="w-full accent-amber-500 cursor-pointer"
+          />
+        </div>
+
+        <div class="space-y-1">
+          <div class="flex justify-between text-xs font-semibold">
+            <span class="text-purple-400">Gastos Adicionais: <span id="extraPctLabel">20%</span></span>
+            <span id="extraShareLabel" class="text-slate-400">R$ 0,00</span>
+          </div>
+          <input
+            type="range"
+            id="extraRange"
+            min="0"
+            max="100"
+            value="20"
+            class="w-full accent-purple-500 cursor-pointer"
+          />
+        </div>
       </div>
 
-      <div class="grid sm:grid-cols-2 gap-4">
+      <div class="grid sm:grid-cols-3 gap-4">
         <div class="bg-sky-500/10 border border-sky-500/25 rounded-xl p-4">
           <p class="text-xs text-sky-300 font-medium">Para Economia (<span id="savingsPctCard">40%</span>)</p>
           <p id="savingsAmount" class="text-2xl font-bold text-white mt-1">R$ 0,00</p>
         </div>
         <div class="bg-amber-500/10 border border-amber-500/25 rounded-xl p-4">
-          <p class="text-xs text-amber-300 font-medium">Para Emergências (<span id="emergencyPctCard">60%</span>)</p>
+          <p class="text-xs text-amber-300 font-medium">Para Emergências (<span id="emergencyPctCard">40%</span>)</p>
           <p id="emergencyAmount" class="text-2xl font-bold text-white mt-1">R$ 0,00</p>
+        </div>
+        <div class="bg-purple-500/10 border border-purple-500/25 rounded-xl p-4">
+          <p class="text-xs text-purple-300 font-medium">Gastos Adicionais (<span id="extraPctCard">20%</span>)</p>
+          <p id="extraAmount" class="text-2xl font-bold text-white mt-1">R$ 0,00</p>
         </div>
       </div>
     </section>
@@ -215,7 +252,7 @@
             <span class="w-2 h-2 rounded-full bg-violet-400"></span>
             Histórico de Meses Salvos
           </h2>
-          <p class="text-xs text-slate-400 mt-0.5">Clique em qualquer mês para visualizar ou editar. Os dados ficam salvos localmente no seu navegador.</p>
+          <p class="text-xs text-slate-400 mt-0.5">Clique em qualquer mês para visualizar ou editar. Os dados são sincronizados automaticamente com a nuvem.</p>
         </div>
         <div class="flex gap-2">
           <button id="exportJsonBtn" class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium px-3 py-1.5 rounded-lg cursor-pointer">
@@ -233,7 +270,7 @@
   </main>
 
   <footer class="max-w-5xl mx-auto px-4 py-6 text-center text-xs text-slate-500">
-    FinançasPro • Seus dados ficam salvos exclusivamente neste dispositivo (localStorage).
+    FinançasPro • Sincronizado automaticamente via Supabase.
   </footer>
 
   <script>
@@ -321,8 +358,20 @@
         baseSalary: 2300.00,
         commissions: [],
         savingsPct: 40,
+        emergencyPct: 40,
+        extraPct: 20,
         categories: JSON.parse(JSON.stringify(DEFAULT_CATEGORIES))
       };
+    }
+
+    function ensureSplitFields(state) {
+      if (typeof state.savingsPct !== 'number' || isNaN(state.savingsPct)) state.savingsPct = 40;
+      if (typeof state.emergencyPct !== 'number' || isNaN(state.emergencyPct)) {
+        state.emergencyPct = Math.max(0, 100 - state.savingsPct);
+      }
+      if (typeof state.extraPct !== 'number' || isNaN(state.extraPct)) {
+        state.extraPct = Math.max(0, 100 - state.savingsPct - state.emergencyPct);
+      }
     }
 
     if (!allMonths[currentMonth]) {
@@ -334,6 +383,7 @@
       if (!allMonths[currentMonth]) {
         allMonths[currentMonth] = createDefaultMonthState();
       }
+      ensureSplitFields(allMonths[currentMonth]);
       return allMonths[currentMonth];
     }
 
@@ -366,7 +416,9 @@
     const commAmountInput = document.getElementById('commAmount');
     const commissionsList = document.getElementById('commissionsList');
     const categoriesContainer = document.getElementById('categoriesContainer');
-    const splitRange = document.getElementById('splitRange');
+    const savingsRange = document.getElementById('savingsRange');
+    const emergencyRange = document.getElementById('emergencyRange');
+    const extraRange = document.getElementById('extraRange');
     const historyContainer = document.getElementById('historyContainer');
 
     monthPicker.value = currentMonth;
@@ -409,14 +461,38 @@
       persistAndRender();
     });
 
-    splitRange.addEventListener('input', (e) => {
-      getState().savingsPct = parseInt(e.target.value, 10);
+    function adjustThreeWaySplit(changedKey, newVal) {
+      const st = getState();
+      const val = Math.max(0, Math.min(100, parseInt(newVal, 10) || 0));
+      const rem = 100 - val;
+
+      const others = ['savingsPct', 'emergencyPct', 'extraPct'].filter(k => k !== changedKey);
+      const o1 = others[0];
+      const o2 = others[1];
+
+      const currentSum = (st[o1] || 0) + (st[o2] || 0);
+      st[changedKey] = val;
+
+      if (currentSum === 0) {
+        st[o1] = Math.round(rem / 2);
+        st[o2] = rem - st[o1];
+      } else {
+        st[o1] = Math.round((st[o1] / currentSum) * rem);
+        st[o2] = rem - st[o1];
+      }
       persistAndRender();
-    });
+    }
+
+    savingsRange.addEventListener('input', (e) => adjustThreeWaySplit('savingsPct', e.target.value));
+    emergencyRange.addEventListener('input', (e) => adjustThreeWaySplit('emergencyPct', e.target.value));
+    extraRange.addEventListener('input', (e) => adjustThreeWaySplit('extraPct', e.target.value));
 
     document.querySelectorAll('.split-preset').forEach(btn => {
       btn.addEventListener('click', () => {
-        getState().savingsPct = parseInt(btn.dataset.split, 10);
+        const st = getState();
+        st.savingsPct = parseInt(btn.dataset.savings, 10);
+        st.emergencyPct = parseInt(btn.dataset.emergency, 10);
+        st.extraPct = parseInt(btn.dataset.extra, 10);
         persistAndRender();
       });
     });
@@ -428,11 +504,14 @@
         return;
       }
       const prev = allMonths[keys[keys.length - 1]];
+      ensureSplitFields(prev);
       if (!confirm(`Copiar salário base, categorias e gastos fixos de ${formatMonthLabel(keys[keys.length - 1])} para ${formatMonthLabel(currentMonth)}?`)) return;
       allMonths[currentMonth] = {
         baseSalary: prev.baseSalary,
         commissions: [],
         savingsPct: prev.savingsPct,
+        emergencyPct: prev.emergencyPct,
+        extraPct: prev.extraPct,
         categories: JSON.parse(JSON.stringify(prev.categories))
       };
       persistAndRender();
@@ -443,7 +522,9 @@
       allMonths[currentMonth] = {
         baseSalary: 0,
         commissions: [],
-        savingsPct: 50,
+        savingsPct: 40,
+        emergencyPct: 40,
+        extraPct: 20,
         categories: []
       };
       persistAndRender();
@@ -603,18 +684,35 @@
         });
       }
 
-      // Divisão da sobra
+      // Divisão da sobra (3 partes)
       const sPct = state.savingsPct;
-      const ePct = 100 - sPct;
-      splitRange.value = sPct;
-      document.getElementById('savingsPctLabel').textContent = `${sPct}%`;
-      document.getElementById('emergencyPctLabel').textContent = `${ePct}%`;
-      document.getElementById('savingsPctCard').textContent = `${sPct}%`;
-      document.getElementById('emergencyPctCard').textContent = `${ePct}%`;
+      const ePct = state.emergencyPct;
+      const xPct = state.extraPct;
+
+      savingsRange.value = sPct;
+      emergencyRange.value = ePct;
+      extraRange.value = xPct;
 
       const positiveLeftover = Math.max(0, totals.leftover);
-      document.getElementById('savingsAmount').textContent = formatBRL(positiveLeftover * (sPct / 100));
-      document.getElementById('emergencyAmount').textContent = formatBRL(positiveLeftover * (ePct / 100));
+      const sVal = positiveLeftover * (sPct / 100);
+      const eVal = positiveLeftover * (ePct / 100);
+      const xVal = positiveLeftover * (xPct / 100);
+
+      document.getElementById('savingsPctLabel').textContent = `${sPct}%`;
+      document.getElementById('emergencyPctLabel').textContent = `${ePct}%`;
+      document.getElementById('extraPctLabel').textContent = `${xPct}%`;
+
+      document.getElementById('savingsShareLabel').textContent = formatBRL(sVal);
+      document.getElementById('emergencyShareLabel').textContent = formatBRL(eVal);
+      document.getElementById('extraShareLabel').textContent = formatBRL(xVal);
+
+      document.getElementById('savingsPctCard').textContent = `${sPct}%`;
+      document.getElementById('emergencyPctCard').textContent = `${ePct}%`;
+      document.getElementById('extraPctCard').textContent = `${xPct}%`;
+
+      document.getElementById('savingsAmount').textContent = formatBRL(sVal);
+      document.getElementById('emergencyAmount').textContent = formatBRL(eVal);
+      document.getElementById('extraAmount').textContent = formatBRL(xVal);
       document.getElementById('negativeWarning').classList.toggle('hidden', totals.leftover >= 0);
 
       // Histórico de meses salvos
@@ -657,6 +755,96 @@
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js');
     }
+  </script>
+
+  <!-- Sincronização automática via Supabase -->
+  <script>
+    const SUPABASE_URL = 'https://kjdqbrdmofojnblfktfb.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_JOu3GkITsmtcqByTJfrgag_uxh1xcXI';
+    const SYNC_HEADERS = {
+      'apikey': SUPABASE_KEY,
+      'Authorization': `Bearer ${SUPABASE_KEY}`,
+      'Content-Type': 'application/json',
+      'Prefer': 'return=minimal'
+    };
+
+    const syncStatusEl = document.getElementById('syncStatusText');
+    const originalSetItem = localStorage.setItem.bind(localStorage);
+    let syncTimer = null;
+    let isPulling = false;
+
+    function setSyncStatus(texto, corClass = 'text-slate-400') {
+      if (!syncStatusEl) return;
+      syncStatusEl.textContent = texto;
+      syncStatusEl.className = `text-[11px] ${corClass}`;
+    }
+
+    async function puxarDaNuvem() {
+      isPulling = true;
+      setSyncStatus('Sincronizando com a nuvem...', 'text-amber-400');
+      try {
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/financas_sync?id=eq.1&select=dados`, {
+          headers: SYNC_HEADERS
+        });
+        const json = await res.json();
+        if (json && json[0] && json[0].dados && Object.keys(json[0].dados).length > 0) {
+          const nuvem = json[0].dados;
+          Object.keys(nuvem).forEach((chave) => {
+            originalSetItem(chave, nuvem[chave]);
+          });
+          allMonths = loadAllData();
+          if (!allMonths[currentMonth]) {
+            const firstKey = Object.keys(allMonths).sort().pop();
+            if (firstKey) {
+              currentMonth = firstKey;
+              monthPicker.value = currentMonth;
+            }
+          }
+          render();
+          setSyncStatus('Sincronizado com a nuvem ✓', 'text-emerald-400');
+        } else {
+          setSyncStatus('Pronto para sincronizar ✓', 'text-emerald-400');
+        }
+      } catch (e) {
+        console.log('Erro ao puxar da nuvem:', e);
+        setSyncStatus('Offline (usando dados locais)', 'text-slate-400');
+      } finally {
+        isPulling = false;
+      }
+    }
+
+    async function enviarParaNuvem() {
+      setSyncStatus('Salvando na nuvem...', 'text-amber-400');
+      const tudo = {};
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        tudo[k] = localStorage.getItem(k);
+      }
+      try {
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/financas_sync?id=eq.1`, {
+          method: 'PATCH',
+          headers: SYNC_HEADERS,
+          body: JSON.stringify({ dados: tudo, atualizado_em: new Date().toISOString() })
+        });
+        if (res.ok) {
+          setSyncStatus('Salvo na nuvem ✓', 'text-emerald-400');
+        } else {
+          setSyncStatus('Erro ao salvar na nuvem', 'text-rose-400');
+        }
+      } catch (e) {
+        console.log('Erro ao salvar na nuvem:', e);
+        setSyncStatus('Sem conexão (salvo localmente)', 'text-slate-400');
+      }
+    }
+
+    localStorage.setItem = function (key, value) {
+      originalSetItem(key, value);
+      if (isPulling) return;
+      clearTimeout(syncTimer);
+      syncTimer = setTimeout(enviarParaNuvem, 800);
+    };
+
+    window.addEventListener('DOMContentLoaded', puxarDaNuvem);
   </script>
 </body>
 </html>
