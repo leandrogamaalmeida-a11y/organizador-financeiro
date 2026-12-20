@@ -758,7 +758,7 @@
     }
   </script>
 
-  <!-- Sincronização automática via Supabase -->
+  <!-- Sincronização automática via Supabase (blindada) -->
   <script>
     const SUPABASE_URL = 'https://kjdqbrdmofojnblfktfb.supabase.co';
     const SUPABASE_KEY = 'sb_publishable_JOu3GkITsmtcqByTJfrgag_uxh1xcXI';
@@ -772,6 +772,8 @@
     const originalSetItem = localStorage.setItem.bind(localStorage);
     let syncTimer = null;
     let isPulling = false;
+    let cloudReady = false;
+    let hasPendingSave = false;
 
     function setSyncStatus(texto, corClass = 'text-slate-400') {
       if (!syncStatusEl) return;
@@ -781,14 +783,17 @@
 
     async function puxarDaNuvem() {
       isPulling = true;
-      setSyncStatus('Sincronizando com a nuvem...', 'text-amber-400');
+      setSyncStatus('Carregando dados da nuvem...', 'text-amber-400');
       try {
         const res = await fetch(`${SUPABASE_URL}/rest/v1/financas_sync?id=eq.1&select=dados`, {
-          headers: SYNC_HEADERS
+          headers: SYNC_HEADERS,
+          cache: 'no-store'
         });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
         const json = await res.json();
-        if (json && json[0] && json[0].dados && Object.keys(json[0].dados).length > 0) {
-          const nuvem = json[0].dados;
+        const nuvem = json && json[0] && json[0].dados;
+
+        if (nuvem && Object.keys(nuvem).length > 0) {
           Object.keys(nuvem).forEach((chave) => {
             originalSetItem(chave, nuvem[chave]);
           });
@@ -803,8 +808,10 @@
           render();
           setSyncStatus('Sincronizado com a nuvem ✓', 'text-emerald-400');
         } else {
+          // Nuvem ainda está vazia: só agora libera e envia o que estiver local
           setSyncStatus('Pronto para sincronizar ✓', 'text-emerald-400');
         }
+        cloudReady = true;
       } catch (e) {
         console.log('Erro ao puxar da nuvem:', e);
         setSyncStatus('Offline (usando dados locais)', 'text-slate-400');
@@ -813,36 +820,64 @@
       }
     }
 
-    async function enviarParaNuvem() {
+    async function enviarParaNuvem(usarKeepalive = false) {
+      if (!cloudReady) return;
+      hasPendingSave = false;
       setSyncStatus('Salvando na nuvem...', 'text-amber-400');
       const tudo = {};
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
-        tudo[k] = localStorage.getItem(k);
+        if (k === STORAGE_KEY) {
+          tudo[k] = localStorage.getItem(k);
+        }
       }
+      if (!tudo[STORAGE_KEY]) return;
+
       try {
         const res = await fetch(`${SUPABASE_URL}/rest/v1/financas_sync?id=eq.1`, {
           method: 'PATCH',
           headers: SYNC_HEADERS,
+          keepalive: usarKeepalive,
           body: JSON.stringify({ dados: tudo, atualizado_em: new Date().toISOString() })
         });
         if (res.ok) {
           setSyncStatus('Salvo na nuvem ✓', 'text-emerald-400');
         } else {
-          setSyncStatus('Erro ao salvar na nuvem', 'text-rose-400');
+          console.log('Erro HTTP ao salvar:', res.status, await res.text());
+          setSyncStatus('Erro ao salvar na nuvem (' + res.status + ')', 'text-rose-400');
         }
       } catch (e) {
         console.log('Erro ao salvar na nuvem:', e);
+        hasPendingSave = true;
         setSyncStatus('Sem conexão (salvo localmente)', 'text-slate-400');
       }
     }
 
     localStorage.setItem = function (key, value) {
       originalSetItem(key, value);
-      if (isPulling) return;
+      if (isPulling || key !== STORAGE_KEY) return;
+      hasPendingSave = true;
+      if (!cloudReady) return;
       clearTimeout(syncTimer);
-      syncTimer = setTimeout(enviarParaNuvem, 800);
+      syncTimer = setTimeout(() => enviarParaNuvem(false), 500);
     };
+
+    // Garante o envio mesmo se você fechar ou minimizar o app logo após editar
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden' && hasPendingSave && cloudReady) {
+        clearTimeout(syncTimer);
+        enviarParaNuvem(true);
+      } else if (document.visibilityState === 'visible') {
+        puxarDaNuvem();
+      }
+    });
+
+    window.addEventListener('pagehide', () => {
+      if (hasPendingSave && cloudReady) {
+        clearTimeout(syncTimer);
+        enviarParaNuvem(true);
+      }
+    });
 
     window.addEventListener('DOMContentLoaded', puxarDaNuvem);
   </script>
