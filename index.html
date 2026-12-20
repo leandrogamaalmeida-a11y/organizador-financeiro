@@ -794,6 +794,13 @@
         const nuvem = json && json[0] && json[0].dados;
 
         if (nuvem && Object.keys(nuvem).length > 0) {
+          // Se a pessoa editou algo enquanto estava offline/abrindo, não sobrescreve com versão antiga da nuvem
+          if (hasPendingSave) {
+            cloudReady = true;
+            isPulling = false;
+            enviarParaNuvem(false);
+            return;
+          }
           Object.keys(nuvem).forEach((chave) => {
             originalSetItem(chave, nuvem[chave]);
           });
@@ -808,7 +815,6 @@
           render();
           setSyncStatus('Sincronizado com a nuvem ✓', 'text-emerald-400');
         } else {
-          // Nuvem ainda está vazia: só agora libera e envia o que estiver local
           setSyncStatus('Pronto para sincronizar ✓', 'text-emerald-400');
         }
         cloudReady = true;
@@ -857,9 +863,13 @@
       originalSetItem(key, value);
       if (isPulling || key !== STORAGE_KEY) return;
       hasPendingSave = true;
-      if (!cloudReady) return;
+      if (!cloudReady) {
+        // Se a nuvem ainda não respondeu, tenta puxar/enviar assim que possível
+        setSyncStatus('Salvando localmente (aguardando nuvem)...', 'text-amber-400');
+        return;
+      }
       clearTimeout(syncTimer);
-      syncTimer = setTimeout(() => enviarParaNuvem(false), 500);
+      syncTimer = setTimeout(() => enviarParaNuvem(false), 200);
     };
 
     // Garante o envio mesmo se você fechar ou minimizar o app logo após editar
