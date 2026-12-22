@@ -349,6 +349,9 @@
 
     function saveAllData(data) {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      if (typeof window.__agendarSyncServidor === 'function') {
+        window.__agendarSyncServidor();
+      }
     }
 
     let allMonths = loadAllData();
@@ -758,18 +761,17 @@
     }
   </script>
 
-  <!-- Sincronização automática via Supabase (blindada) -->
+  <!-- Sincronização definitiva no servidor Supabase -->
   <script>
     const SUPABASE_URL = 'https://kjdqbrdmofojnblfktfb.supabase.co';
     const SUPABASE_KEY = 'sb_publishable_JOu3GkITsmtcqByTJfrgag_uxh1xcXI';
     const SYNC_HEADERS = {
       'apikey': SUPABASE_KEY,
       'Content-Type': 'application/json',
-      'Prefer': 'return=minimal'
+      'Prefer': 'resolution=merge-duplicates,return=minimal'
     };
 
     const syncStatusEl = document.getElementById('syncStatusText');
-    const originalSetItem = localStorage.setItem.bind(localStorage);
     let syncTimer = null;
     let isPulling = false;
     let cloudReady = false;
@@ -783,27 +785,32 @@
 
     async function puxarDaNuvem() {
       isPulling = true;
-      setSyncStatus('Carregando dados da nuvem...', 'text-amber-400');
+      setSyncStatus('Carregando do servidor...', 'text-amber-400');
       try {
         const res = await fetch(`${SUPABASE_URL}/rest/v1/financas_sync?id=eq.1&select=dados`, {
-          headers: SYNC_HEADERS,
+          headers: {
+            'apikey': SUPABASE_KEY,
+            'Accept': 'application/json'
+          },
           cache: 'no-store'
         });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
+
+        if (!res.ok) {
+          setSyncStatus('Erro ao ler servidor (' + res.status + ')', 'text-rose-400');
+          return;
+        }
+
         const json = await res.json();
         const nuvem = json && json[0] && json[0].dados;
 
-        if (nuvem && Object.keys(nuvem).length > 0) {
-          // Se a pessoa editou algo enquanto estava offline/abrindo, não sobrescreve com versão antiga da nuvem
+        if (nuvem && Object.keys(nuvem).length > 0 && nuvem[STORAGE_KEY]) {
           if (hasPendingSave) {
             cloudReady = true;
             isPulling = false;
             enviarParaNuvem(false);
             return;
           }
-          Object.keys(nuvem).forEach((chave) => {
-            originalSetItem(chave, nuvem[chave]);
-          });
+          localStorage.setItem(STORAGE_KEY, nuvem[STORAGE_KEY]);
           allMonths = loadAllData();
           if (!allMonths[currentMonth]) {
             const firstKey = Object.keys(allMonths).sort().pop();
@@ -813,14 +820,17 @@
             }
           }
           render();
-          setSyncStatus('Sincronizado com a nuvem ✓', 'text-emerald-400');
+          setSyncStatus('Salvo no servidor ✓', 'text-emerald-400');
         } else {
-          setSyncStatus('Pronto para sincronizar ✓', 'text-emerald-400');
+          // Servidor ainda vazio: marca como pronto para que a próxima alteração (ou o envio abaixo) grave lá
+          cloudReady = true;
+          await enviarParaNuvem(false);
+          return;
         }
         cloudReady = true;
       } catch (e) {
-        console.log('Erro ao puxar da nuvem:', e);
-        setSyncStatus('Offline (usando dados locais)', 'text-slate-400');
+        console.log('Erro ao ler servidor:', e);
+        setSyncStatus('Sem conexão com o servidor', 'text-rose-400');
       } finally {
         isPulling = false;
       }
@@ -829,50 +839,49 @@
     async function enviarParaNuvem(usarKeepalive = false) {
       if (!cloudReady) return;
       hasPendingSave = false;
-      setSyncStatus('Salvando na nuvem...', 'text-amber-400');
-      const tudo = {};
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (k === STORAGE_KEY) {
-          tudo[k] = localStorage.getItem(k);
-        }
-      }
-      if (!tudo[STORAGE_KEY]) return;
+      setSyncStatus('Gravando no servidor...', 'text-amber-400');
+
+      const rawData = localStorage.getItem(STORAGE_KEY);
+      if (!rawData) return;
+
+      const payload = {
+        id: 1,
+        dados: { [STORAGE_KEY]: rawData },
+        atualizado_em: new Date().toISOString()
+      };
 
       try {
-        const res = await fetch(`${SUPABASE_URL}/rest/v1/financas_sync?id=eq.1`, {
-          method: 'PATCH',
+        // Usa POST com resolution=merge-duplicates (UPSERT): cria a linha id=1 se não existir ou atualiza se já existir
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/financas_sync`, {
+          method: 'POST',
           headers: SYNC_HEADERS,
           keepalive: usarKeepalive,
-          body: JSON.stringify({ dados: tudo, atualizado_em: new Date().toISOString() })
+          body: JSON.stringify(payload)
         });
+
         if (res.ok) {
-          setSyncStatus('Salvo na nuvem ✓', 'text-emerald-400');
+          setSyncStatus('Salvo no servidor ✓', 'text-emerald-400');
         } else {
-          console.log('Erro HTTP ao salvar:', res.status, await res.text());
-          setSyncStatus('Erro ao salvar na nuvem (' + res.status + ')', 'text-rose-400');
+          const erroTxt = await res.text();
+          console.log('Erro HTTP ao gravar no servidor:', res.status, erroTxt);
+          hasPendingSave = true;
+          setSyncStatus('Erro ao gravar (' + res.status + ')', 'text-rose-400');
         }
       } catch (e) {
-        console.log('Erro ao salvar na nuvem:', e);
+        console.log('Erro de rede ao gravar no servidor:', e);
         hasPendingSave = true;
-        setSyncStatus('Sem conexão (salvo localmente)', 'text-slate-400');
+        setSyncStatus('Sem conexão (pendente de envio)', 'text-amber-400');
       }
     }
 
-    localStorage.setItem = function (key, value) {
-      originalSetItem(key, value);
-      if (isPulling || key !== STORAGE_KEY) return;
+    window.__agendarSyncServidor = function () {
+      if (isPulling) return;
       hasPendingSave = true;
-      if (!cloudReady) {
-        // Se a nuvem ainda não respondeu, tenta puxar/enviar assim que possível
-        setSyncStatus('Salvando localmente (aguardando nuvem)...', 'text-amber-400');
-        return;
-      }
+      if (!cloudReady) return;
       clearTimeout(syncTimer);
-      syncTimer = setTimeout(() => enviarParaNuvem(false), 200);
+      syncTimer = setTimeout(() => enviarParaNuvem(false), 300);
     };
 
-    // Garante o envio mesmo se você fechar ou minimizar o app logo após editar
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden' && hasPendingSave && cloudReady) {
         clearTimeout(syncTimer);
