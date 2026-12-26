@@ -958,40 +958,87 @@
       return 'Outros Gastos';
     }
 
+    function cleanTransactionTitle(rawDesc) {
+      let d = rawDesc
+        .replace(/R\$/gi, '')
+        .replace(/\b\d{2}\/\d{2}(?:\/\d{2,4})?\b/g, '')
+        .replace(/\b\d{2}\s+(?:jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)(?:\.?\/?\d{2,4})?\b/gi, '')
+        .replace(/^[+\-\s*•·]+/, '')
+        .replace(/[+\-\s*•·]+$/, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      const lower = d.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      if (lower.includes('uber')) return 'Uber';
+      if (lower.includes('99app') || lower.includes('99pop') || lower.includes('99*')) return '99';
+      if (lower.includes('ifood')) return 'iFood';
+      if (lower.includes('spotify')) return 'Spotify';
+      if (lower.includes('netflix')) return 'Netflix';
+      if (lower.includes('youtube')) return 'YouTube';
+
+      // Remove common bank boilerplate while keeping person/merchant name
+      d = d
+        .replace(/^(?:pix\s+recebido\s+(?:de\s+)?|recebimento\s+pix\s+(?:de\s+)?|pix\s+enviado\s+(?:para\s+)?|pagamento\s+pix\s+(?:para\s+)?|transferencia\s+pix\s+(?:de|para\s+)?|compra\s+no\s+(?:debito|credito)\s+|pagamento\s+(?:de\s+)?|ted\s+recebida\s+|doc\s+)/i, '')
+        .replace(/\s*[-–]\s*$/, '')
+        .trim();
+
+      return d.slice(0, 60) || rawDesc.trim().slice(0, 60);
+    }
+
+    function extractDateFromLine(line) {
+      const m1 = line.match(/\b(\d{2}\/\d{2}(?:\/\d{2,4})?)\b/);
+      if (m1) return m1[1];
+      const m2 = line.match(/\b(\d{2})\s+(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)\b/i);
+      if (m2) {
+        const map = { jan:'01', fev:'02', mar:'03', abr:'04', mai:'05', jun:'06', jul:'07', ago:'08', set:'09', out:'10', nov:'11', dez:'12' };
+        return `${m2[1]}/${map[m2[2].toLowerCase()] || ''}`;
+      }
+      return '';
+    }
+
     function parseInvoiceLines(text) {
       const lines = text.split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 3);
       const results = [];
       const ignoreWords = ['total', 'saldo', 'vencimento', 'fechamento', 'limite', 'fatura', 'pagamento recebido', 'resumo', 'mínimo', 'minimo'];
-      const valueRegex = /(?:R\$\s*)?(-?\d{1,3}(?:\.\d{3})*,\d{2}|\d+\.\d{2})/g;
+      const valueRegex = /([+\-]\s*)?(?:R\$\s*)?(-?\d{1,3}(?:\.\d{3})*,\d{2}|\d+\.\d{2})/g;
 
       for (const line of lines) {
-        const lower = line.toLowerCase();
+        const lower = line.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
         if (ignoreWords.some(w => lower.includes(w))) continue;
         const matches = [...line.matchAll(valueRegex)];
         if (matches.length === 0) continue;
 
-        const lastMatch = matches[matches.length - 1][1];
-        const rawVal = lastMatch.includes(',')
+        const last = matches[matches.length - 1];
+        const signPrefix = (last[1] || '').trim();
+        const lastMatch = last[2];
+        const parsedNum = lastMatch.includes(',')
           ? parseFloat(lastMatch.replace(/\./g, '').replace(',', '.'))
           : parseFloat(lastMatch);
 
-        if (isNaN(rawVal) || rawVal <= 0 || rawVal > 100000) continue;
+        if (isNaN(parsedNum) || Math.abs(parsedNum) <= 0 || Math.abs(parsedNum) > 100000) continue;
 
-        let desc = line
-          .replace(lastMatch, '')
-          .replace(/R\$/gi, '')
-          .replace(/^\d{2}\/\d{2}(?:\/\d{2,4})?\s*/, '')
-          .replace(/^\d{2}\s+(?:jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)\s*/i, '')
-          .replace(/\s+-\s*$/, '')
-          .trim();
+        const rawVal = Math.abs(parsedNum);
+        const isExplicitPlus = signPrefix === '+' || /\+\s*(?:r\$)?\s*[\d.,]+/i.test(line);
+        const isExplicitMinus = signPrefix === '-' || parsedNum < 0;
+        const isIncomeKeyword = /(pix\s+receb|recebimento|estorno|reembolso|salario|deposito|credito\s+em\s+conta|transferencia\s+receb)/i.test(lower);
 
-        if (desc.length < 2) continue;
+        let type = 'expense';
+        if (isExplicitPlus || (!isExplicitMinus && isIncomeKeyword)) {
+          type = 'income';
+        }
+
+        const dateStr = extractDateFromLine(line);
+        const descWithoutVal = line.replace(last[0], '').trim();
+        const cleanTitle = cleanTransactionTitle(descWithoutVal);
+        if (cleanTitle.length < 2) continue;
 
         results.push({
           id: uid(),
-          desc: desc.slice(0, 60),
+          desc: cleanTitle,
+          date: dateStr,
           value: rawVal,
-          category: guessCategory(desc),
+          type,
+          category: guessCategory(descWithoutVal),
           selected: true
         });
       }
@@ -1025,17 +1072,33 @@
       const existingCats = getState().categories.map(c => c.name);
       const allCatOptions = Array.from(new Set([...existingCats, 'Transporte', 'Alimentação', 'Saúde e Educação', 'Serviços e Cuidados', 'Outros Gastos']));
 
-      let sum = 0;
+      let sumExpenses = 0;
+      let sumIncome = 0;
       parsedInvoiceItems.forEach(item => {
-        if (item.selected) sum += item.value;
+        if (item.selected) {
+          if (item.type === 'income') sumIncome += item.value;
+          else sumExpenses += item.value;
+        }
         const row = document.createElement('div');
-        row.className = 'flex flex-wrap sm:flex-nowrap items-center gap-2 bg-slate-800/60 border border-slate-700/70 rounded-xl p-2.5';
+        row.className = 'flex flex-col gap-2 bg-slate-800/70 border border-slate-700/80 rounded-xl p-3';
         const optionsHtml = allCatOptions.map(c => `<option value="${c}" ${c === item.category ? 'selected' : ''}>${c}</option>`).join('');
+        const isInc = item.type === 'income';
         row.innerHTML = `
-          <input type="checkbox" ${item.selected ? 'checked' : ''} class="inv-chk accent-emerald-500 cursor-pointer" />
-          <input type="text" value="${item.desc.replace(/"/g, '&quot;')}" class="inv-desc min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white" />
-          <select class="inv-cat bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-200">${optionsHtml}</select>
-          <span class="text-xs font-bold text-rose-300 w-20 text-right shrink-0">${formatBRL(item.value)}</span>
+          <div class="flex items-center gap-2">
+            <input type="checkbox" ${item.selected ? 'checked' : ''} class="inv-chk accent-emerald-500 cursor-pointer w-4 h-4 shrink-0" />
+            <input type="text" value="${item.desc.replace(/"/g, '&quot;')}" placeholder="Nome da transação..." class="inv-desc min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm font-medium text-white focus:outline-none focus:ring-1 focus:ring-emerald-500" />
+            <input type="text" value="${(item.date || '').replace(/"/g, '&quot;')}" placeholder="dd/mm" title="Data da transação" class="inv-date w-20 shrink-0 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-center text-slate-300 focus:outline-none focus:ring-1 focus:ring-emerald-500" />
+          </div>
+          <div class="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 pl-6">
+            <div class="flex items-center gap-2 flex-wrap">
+              <select class="inv-type bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-semibold shrink-0 ${isInc ? 'text-emerald-400' : 'text-rose-400'}">
+                <option value="expense" ${!isInc ? 'selected' : ''}>↓ Saída</option>
+                <option value="income" ${isInc ? 'selected' : ''}>↑ Entrada / Comissão</option>
+              </select>
+              <select class="inv-cat bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 shrink-0 ${isInc ? 'hidden' : ''}">${optionsHtml}</select>
+            </div>
+            <span class="text-sm font-bold ${isInc ? 'text-emerald-400' : 'text-rose-300'} shrink-0">${isInc ? '+' : '-'}${formatBRL(item.value)}</span>
+          </div>
         `;
         row.querySelector('.inv-chk').addEventListener('change', (e) => {
           item.selected = e.target.checked;
@@ -1044,12 +1107,19 @@
         row.querySelector('.inv-desc').addEventListener('input', (e) => {
           item.desc = e.target.value;
         });
+        row.querySelector('.inv-date').addEventListener('input', (e) => {
+          item.date = e.target.value;
+        });
+        row.querySelector('.inv-type').addEventListener('change', (e) => {
+          item.type = e.target.value;
+          renderInvoicePreview();
+        });
         row.querySelector('.inv-cat').addEventListener('change', (e) => {
           item.category = e.target.value;
         });
         invoiceItemsList.appendChild(row);
       });
-      invoiceTotalPreview.textContent = `Total selecionado: ${formatBRL(sum)}`;
+      invoiceTotalPreview.textContent = `Saídas: ${formatBRL(sumExpenses)}  |  Entradas: ${formatBRL(sumIncome)}`;
     }
 
     async function extractTextFromPDF(file) {
@@ -1116,12 +1186,19 @@
       }
 
       chosen.forEach(item => {
-        let cat = state.categories.find(c => c.name.toLowerCase() === item.category.toLowerCase());
-        if (!cat) {
-          cat = { id: uid(), name: item.category, items: [] };
-          state.categories.push(cat);
+        const baseName = item.desc.trim() || (item.type === 'income' ? 'Entrada / Comissão' : 'Despesa');
+        const dateSuffix = item.date && item.date.trim() ? ` (${item.date.trim()})` : '';
+        const finalTitle = baseName + dateSuffix;
+        if (item.type === 'income') {
+          state.commissions.push({ id: uid(), desc: finalTitle, value: item.value });
+        } else {
+          let cat = state.categories.find(c => c.name.toLowerCase() === item.category.toLowerCase());
+          if (!cat) {
+            cat = { id: uid(), name: item.category, items: [] };
+            state.categories.push(cat);
+          }
+          cat.items.push({ id: uid(), name: finalTitle, value: item.value });
         }
-        cat.items.push({ id: uid(), name: item.desc.trim() || 'Despesa', value: item.value });
       });
 
       persistAndRender();
