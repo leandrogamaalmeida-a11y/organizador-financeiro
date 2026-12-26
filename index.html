@@ -8,6 +8,8 @@
   <meta name="theme-color" content="#020617" />
   <link rel="apple-touch-icon" href="icon-192.png" />
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <style>
     html, body { font-family: 'Inter', sans-serif; overflow-x: hidden; max-width: 100%; }
@@ -142,12 +144,16 @@
           <span class="w-2 h-2 rounded-full bg-rose-400"></span>
           Categorias & Itens de Despesa
         </h2>
-        <div class="flex items-center gap-2 w-full sm:w-auto">
+        <div class="flex items-center gap-2 flex-wrap w-full sm:w-auto">
+          <label class="bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-sm font-medium px-3.5 py-2 rounded-xl transition cursor-pointer whitespace-nowrap">
+            📄 Importar Fatura
+            <input type="file" id="invoiceFileInput" accept=".pdf,image/*" class="hidden" />
+          </label>
           <input
             type="text"
             id="newCategoryName"
             placeholder="Nova categoria..."
-            class="min-w-0 flex-1 sm:w-48 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500"
+            class="min-w-0 flex-1 sm:w-44 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:ring-2 focus:ring-rose-500"
           />
           <button
             id="addCategoryBtn"
@@ -901,6 +907,228 @@
     });
 
     window.addEventListener('DOMContentLoaded', puxarDaNuvem);
+  </script>
+
+  <!-- Modal de Revisão da Fatura Importada -->
+  <div id="invoiceModal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden shadow-2xl">
+      <div class="p-4 border-b border-slate-800 flex items-center justify-between gap-3">
+        <div>
+          <h3 class="text-base font-bold text-white">Revisar Fatura Importada</h3>
+          <p id="invoiceModalSub" class="text-xs text-slate-400">Confira os itens e ajuste as categorias antes de salvar.</p>
+        </div>
+        <button id="closeInvoiceModal" class="text-slate-400 hover:text-white text-lg font-bold px-2 cursor-pointer">✕</button>
+      </div>
+      <div id="invoiceLoading" class="hidden p-8 text-center space-y-2">
+        <p class="text-sm font-medium text-emerald-400">Lendo arquivo...</p>
+        <p id="invoiceLoadingText" class="text-xs text-slate-400">Extraindo texto e classificando gastos automaticamente.</p>
+      </div>
+      <div id="invoiceItemsList" class="p-4 overflow-y-auto space-y-2 flex-1"></div>
+      <div class="p-4 border-t border-slate-800 flex items-center justify-between gap-3 flex-wrap">
+        <span id="invoiceTotalPreview" class="text-sm font-bold text-emerald-400">Total: R$ 0,00</span>
+        <div class="flex gap-2">
+          <button id="cancelInvoiceBtn" class="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium px-4 py-2 rounded-xl cursor-pointer">Cancelar</button>
+          <button id="confirmInvoiceBtn" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-4 py-2 rounded-xl cursor-pointer">Importar para o Mês</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Leitor e Classificador de Fatura (PDF e Print) -->
+  <script>
+    if (window.pdfjsLib) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+
+    const CATEGORY_RULES = [
+      { category: 'Transporte', keywords: ['posto', 'combustivel', 'gasolina', 'etanol', 'shell', 'ipiranga', 'br mania', 'uber', '99app', '99pop', 'estacionamento', 'pedagio', 'sem parar', 'veloe', 'mecanica', 'pneu', 'borracharia', 'onibus', 'metro', 'passagem'] },
+      { category: 'Alimentação', keywords: ['restaurante', 'lanchonete', 'padaria', 'mercado', 'supermercado', 'atacadao', 'assaí', 'assai', 'koch', 'bistek', 'angeloni', 'ifood', 'rappi', 'ze delivery', 'pizza', 'hamburguer', 'burger', 'mc donalds', 'mcdonalds', 'subway', 'cafe', 'sorvete', 'acai', 'açai', 'churrascaria', 'hortifruti', 'acougue', 'açougue', 'panificadora', 'marmita', 'bar ', 'pub ', 'distribuidora'] },
+      { category: 'Saúde e Educação', keywords: ['farmacia', 'drogaria', 'droga raia', 'pague menos', 'panvel', 'preco popular', 'hospital', 'clinica', 'dentista', 'laboratorio', 'exame', 'consulta', 'uniasselvi', 'faculdade', 'curso', 'udemy', 'livraria', 'eagle', 'academia', 'muay thai', 'suplemento', 'whey'] },
+      { category: 'Serviços e Cuidados', keywords: ['tim ', 'vivo', 'claro', 'oi ', 'internet', 'youtube', 'google', 'netflix', 'spotify', 'disney', 'prime video', 'amazon prime', 'crunchyroll', 'icloud', 'chatgpt', 'openai', 'barbearia', 'cabelo', 'salao', 'boticario', 'perfume', 'energia', 'celesc', 'agua', 'semasa', 'gas', 'aluguel'] },
+      { category: 'Outros Gastos', keywords: ['pix', 'transferencia', 'ted', 'doc', 'pagamento', 'compra', 'saque', 'tarifa', 'anuidade', 'juros', 'multa'] }
+    ];
+
+    function guessCategory(desc) {
+      const lower = ' ' + desc.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '') + ' ';
+      for (const rule of CATEGORY_RULES) {
+        if (rule.keywords.some(k => lower.includes(k))) {
+          return rule.category;
+        }
+      }
+      return 'Outros Gastos';
+    }
+
+    function parseInvoiceLines(text) {
+      const lines = text.split(/?
+/).map(l => l.trim()).filter(l => l.length > 3);
+      const results = [];
+      const ignoreWords = ['total', 'saldo', 'vencimento', 'fechamento', 'limite', 'fatura', 'pagamento recebido', 'resumo', 'mínimo', 'minimo'];
+      const valueRegex = /(?:R\$\s*)?(-?\d{1,3}(?:\.\d{3})*,\d{2}|\d+\.\d{2})/g;
+
+      for (const line of lines) {
+        const lower = line.toLowerCase();
+        if (ignoreWords.some(w => lower.includes(w))) continue;
+        const matches = [...line.matchAll(valueRegex)];
+        if (matches.length === 0) continue;
+
+        const lastMatch = matches[matches.length - 1][1];
+        const rawVal = lastMatch.includes(',')
+          ? parseFloat(lastMatch.replace(/\./g, '').replace(',', '.'))
+          : parseFloat(lastMatch);
+
+        if (isNaN(rawVal) || rawVal <= 0 || rawVal > 100000) continue;
+
+        let desc = line
+          .replace(lastMatch, '')
+          .replace(/R\$/gi, '')
+          .replace(/^\d{2}\/\d{2}(?:\/\d{2,4})?\s*/, '')
+          .replace(/^\d{2}\s+(?:jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)\s*/i, '')
+          .replace(/\s+-\s*$/, '')
+          .trim();
+
+        if (desc.length < 2) continue;
+
+        results.push({
+          id: uid(),
+          desc: desc.slice(0, 60),
+          value: rawVal,
+          category: guessCategory(desc),
+          selected: true
+        });
+      }
+      return results;
+    }
+
+    let parsedInvoiceItems = [];
+    const invoiceModal = document.getElementById('invoiceModal');
+    const invoiceLoading = document.getElementById('invoiceLoading');
+    const invoiceLoadingText = document.getElementById('invoiceLoadingText');
+    const invoiceItemsList = document.getElementById('invoiceItemsList');
+    const invoiceTotalPreview = document.getElementById('invoiceTotalPreview');
+    const invoiceFileInput = document.getElementById('invoiceFileInput');
+
+    function closeInvModal() {
+      invoiceModal.classList.add('hidden');
+      invoiceFileInput.value = '';
+    }
+
+    document.getElementById('closeInvoiceModal').addEventListener('click', closeInvModal);
+    document.getElementById('cancelInvoiceBtn').addEventListener('click', closeInvModal);
+
+    function renderInvoicePreview() {
+      invoiceItemsList.innerHTML = '';
+      if (parsedInvoiceItems.length === 0) {
+        invoiceItemsList.innerHTML = `<p class="text-sm text-slate-400 text-center py-6">Nenhum lançamento com valor foi encontrado neste arquivo. Tente um print mais nítido ou o PDF original.</p>`;
+        invoiceTotalPreview.textContent = 'Total: R$ 0,00';
+        return;
+      }
+
+      const existingCats = getState().categories.map(c => c.name);
+      const allCatOptions = Array.from(new Set([...existingCats, 'Transporte', 'Alimentação', 'Saúde e Educação', 'Serviços e Cuidados', 'Outros Gastos']));
+
+      let sum = 0;
+      parsedInvoiceItems.forEach(item => {
+        if (item.selected) sum += item.value;
+        const row = document.createElement('div');
+        row.className = 'flex flex-wrap sm:flex-nowrap items-center gap-2 bg-slate-800/60 border border-slate-700/70 rounded-xl p-2.5';
+        const optionsHtml = allCatOptions.map(c => `<option value="${c}" ${c === item.category ? 'selected' : ''}>${c}</option>`).join('');
+        row.innerHTML = `
+          <input type="checkbox" ${item.selected ? 'checked' : ''} class="inv-chk accent-emerald-500 cursor-pointer" />
+          <input type="text" value="${item.desc.replace(/"/g, '&quot;')}" class="inv-desc min-w-0 flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-white" />
+          <select class="inv-cat bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-200">${optionsHtml}</select>
+          <span class="text-xs font-bold text-rose-300 w-20 text-right shrink-0">${formatBRL(item.value)}</span>
+        `;
+        row.querySelector('.inv-chk').addEventListener('change', (e) => {
+          item.selected = e.target.checked;
+          renderInvoicePreview();
+        });
+        row.querySelector('.inv-desc').addEventListener('input', (e) => {
+          item.desc = e.target.value;
+        });
+        row.querySelector('.inv-cat').addEventListener('change', (e) => {
+          item.category = e.target.value;
+        });
+        invoiceItemsList.appendChild(row);
+      });
+      invoiceTotalPreview.textContent = `Total selecionado: ${formatBRL(sum)}`;
+    }
+
+    async function extractTextFromPDF(file) {
+      const buf = await file.arrayBuffer();
+      const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+      let fullText = '';
+      for (let i = 1; i <= pdf.numPages; i++) {
+        invoiceLoadingText.textContent = `Lendo página ${i} de ${pdf.numPages}...`;
+        const page = await pdf.getPage(i);
+        const content = await page.getTextContent();
+        const linesMap = {};
+        for (const item of content.items) {
+          const y = Math.round(item.transform[5]);
+          if (!linesMap[y]) linesMap[y] = [];
+          linesMap[y].push(item);
+        }
+        const sortedY = Object.keys(linesMap).map(Number).sort((a, b) => b - a);
+        for (const y of sortedY) {
+          const row = linesMap[y].sort((a, b) => a.transform[4] - b.transform[4]).map(it => it.str).join(' ');
+          fullText += row + '
+';
+        }
+      }
+      return fullText;
+    }
+
+    async function extractTextFromImage(file) {
+      invoiceLoadingText.textContent = 'Reconhecendo texto do print (pode levar alguns segundos)...';
+      const { data } = await Tesseract.recognize(file, 'por');
+      return data.text || '';
+    }
+
+    invoiceFileInput.addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      invoiceModal.classList.remove('hidden');
+      invoiceLoading.classList.remove('hidden');
+      invoiceItemsList.innerHTML = '';
+      parsedInvoiceItems = [];
+
+      try {
+        let text = '';
+        if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+          text = await extractTextFromPDF(file);
+        } else {
+          text = await extractTextFromImage(file);
+        }
+        parsedInvoiceItems = parseInvoiceLines(text);
+      } catch (err) {
+        console.log('Erro ao ler fatura:', err);
+        alert('Não foi possível ler este arquivo. Tente um PDF original ou um print mais nítido.');
+      } finally {
+        invoiceLoading.classList.add('hidden');
+        renderInvoicePreview();
+      }
+    });
+
+    document.getElementById('confirmInvoiceBtn').addEventListener('click', () => {
+      const state = getState();
+      const chosen = parsedInvoiceItems.filter(it => it.selected);
+      if (chosen.length === 0) {
+        closeInvModal();
+        return;
+      }
+
+      chosen.forEach(item => {
+        let cat = state.categories.find(c => c.name.toLowerCase() === item.category.toLowerCase());
+        if (!cat) {
+          cat = { id: uid(), name: item.category, items: [] };
+          state.categories.push(cat);
+        }
+        cat.items.push({ id: uid(), name: item.desc.trim() || 'Despesa', value: item.value });
+      });
+
+      persistAndRender();
+      closeInvModal();
+    });
   </script>
 </body>
 </html>
